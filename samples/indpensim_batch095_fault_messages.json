@@ -1,0 +1,47 @@
+[
+  {
+    "fermenter_id": "F-095",
+    "batch_id": 95,
+    "event_time": "2026-12-11T05:00:00Z",
+    "process_time_h": 20.0,
+    "temperature_k": 297.85,
+    "ph": 6.5177,
+    "dissolved_oxygen_mg_l": 13.18,
+    "substrate_g_l": 0.0026525,
+    "penicillin_g_l": 0.016478,
+    "aeration_rate_l_h": 42.0,
+    "agitator_rpm": 100.0,
+    "sugar_feed_rate_l_h": 2.0,
+    "fault_ref": 1
+  },
+  {
+    "fermenter_id": "F-095",
+    "batch_id": 95,
+    "event_time": "2026-12-11T05:12:00Z",
+    "process_time_h": 20.2,
+    "temperature_k": 299.2,
+    "ph": 6.5394,
+    "dissolved_oxygen_mg_l": 13.399,
+    "substrate_g_l": 0.0026701,
+    "penicillin_g_l": 0.034833,
+    "aeration_rate_l_h": 55.0,
+    "agitator_rpm": 100.0,
+    "sugar_feed_rate_l_h": 2.0,
+    "fault_ref": 1
+  },
+  {
+    "fermenter_id": "F-095",
+    "batch_id": 95,
+    "event_time": "2026-12-11T05:24:00Z",
+    "process_time_h": 20.4,
+    "temperature_k": 298.87,
+    "ph": 6.5466,
+    "dissolved_oxygen_mg_l": 13.377,
+    "substrate_g_l": 0.0026435,
+    "penicillin_g_l": 0.05339,
+    "aeration_rate_l_h": 55.0,
+    "agitator_rpm": 100.0,
+    "sugar_feed_rate_l_h": 2.0,
+    "fault_ref": 1
+  }
+]
