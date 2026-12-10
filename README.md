@@ -14,6 +14,9 @@
 
 ### 구성
 
+https://www.google.com/url?sa=t&source=web&rct=j&url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FBioreactor&ved=0CBcQjRxqFwoTCIDr0NnYyJgDFQAAAAAdAAAAABA3&opi=89978449<img width="439" height="455" alt="image" src="https://github.com/user-attachments/assets/03d1b73e-8467-4fb3-8ff5-41393bc1fb9b" />
+
+
 | 항목 | 내용 |
 | --- | --- |
 | 규모 | 100배치, 압축 파일 약 500MB / 해제 시 약 2.5GB (공정 센서 + 라만 스펙트럼) |
