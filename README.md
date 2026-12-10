@@ -14,7 +14,7 @@
 
 ### 구성
 
-https://www.google.com/url?sa=t&source=web&rct=j&url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FBioreactor&ved=0CBcQjRxqFwoTCIDr0NnYyJgDFQAAAAAdAAAAABA3&opi=89978449<img width="439" height="455" alt="image" src="https://github.com/user-attachments/assets/03d1b73e-8467-4fb3-8ff5-41393bc1fb9b" />
+<img width="439" height="455" alt="image" src="https://github.com/user-attachments/assets/03d1b73e-8467-4fb3-8ff5-41393bc1fb9b" />
 
 
 | 항목 | 내용 |
