@@ -17,3 +17,6 @@ venv/
 
 # OS
 .DS_Store
+
+# 실행 로그 (README·docs에 필요한 것만 복사해 둠)
+logs/
