@@ -1,19 +1,21 @@
 """IndPenSim (100,000 L 페니실린 발효 시뮬레이션) 어댑터.
 
 원본: 100_Batches_IndPenSim_V3.csv (헤더 2,239칸 / 데이터 2,237칸)
-헤더 33번 이후가 데이터보다 2칸 밀려 있으므로 컬럼은 이름이 아니라 위치로 읽는다.
-라만 스펙트럼(데이터 37번 이후 2,200칸)은 이번 수집 대상에서 제외한다.
+- 헤더 33번 이후가 데이터보다 2칸 밀려 있으므로 컬럼은 이름이 아니라 위치로 읽는다.
+- 라만 스펙트럼(데이터 37번 이후 2,200칸)은 수집 대상이 아니다.
+  데이터 행에 따옴표가 없으므로(전수 확인) CSV 파서로 2,237칸을 다 나누지 않고
+  앞 37칸만 잘라 읽는다. 컬럼 수 검증은 쉼표 개수로 한다.
 """
-import csv
 from pathlib import Path
 
-from ..common import now_utc, to_float
+from ..common import Run, RunMeta, make_record, to_float
 
 SOURCE = "indpensim"
 EXPECTED_COLS = 2237
-IDX_FAULT_REF, IDX_CONTROL_REF, IDX_PAT_REF, IDX_BATCH_REF, IDX_BATCH_ID, IDX_FAULT_FLAG = 31, 32, 33, 34, 35, 36
+N_HEAD = 37  # 사용하는 앞쪽 칸 수 (0~36번)
+IDX_FAULT_REF, IDX_BATCH_ID = 31, 35
 
-# 데이터 위치 -> 저장 필드명 (공정 센서 0~30번)
+# 데이터 위치 -> 저장 필드명 (공정 센서)
 EXTRA_COLS = {
     3: "sugar_feed_l_h",
     4: "acid_flow_l_h",
@@ -60,81 +62,65 @@ def run_id_of(batch: int) -> str:
     return f"PEN-B{batch:03d}"
 
 
-def to_record(row, batch, seq, source_file):
-    extras = {name: to_float(row[i]) for i, name in EXTRA_COLS.items()}
-    for i, name in OFFLINE_COLS.items():
-        v = to_float(row[i])
-        if v is not None:
-            extras[name] = v
-    extras["control_strategy"] = control_strategy(batch)
+def _make_run(batch: int, rows: list, source_file: str) -> Run:
+    meta = RunMeta(SOURCE, run_id_of(batch), "Penicillium chrysogenum", "penicillin",
+                   "production", 100000, source_file)
+    base = meta.base()
+    strategy = control_strategy(batch)
 
-    temp_k = to_float(row[17])
-    return {
-        "source": SOURCE,
-        "run_id": run_id_of(batch),
-        "seq": seq,
-        "organism": "Penicillium chrysogenum",
-        "product": "penicillin",
-        "scale_class": "production",
-        "nominal_volume_l": 100000,
-        "process_time_h": to_float(row[0]),
-        "temperature_c": None if temp_k is None else round(temp_k - 273.15, 4),
-        "ph": to_float(row[16]),
-        "do_mg_l": to_float(row[12]),
-        "do_pct_air_sat": None,
-        "agitation_rpm": to_float(row[2]),
-        "aeration_l_h": to_float(row[1]),
-        "extras": extras,
-        "label": {"fault_ref": int(to_float(row[IDX_FAULT_REF]) or 0)},
-        "source_file": source_file,
-        "ingest_time": now_utc(),
-    }
+    def to_record(h: list, seq: int) -> dict:
+        extras = {name: to_float(h[i]) for i, name in EXTRA_COLS.items()}
+        for i, name in OFFLINE_COLS.items():
+            v = to_float(h[i])
+            if v is not None:
+                extras[name] = v
+        extras["control_strategy"] = strategy
+        temp_k = to_float(h[17])
+        return make_record(
+            base, seq,
+            process_time_h=to_float(h[0]),
+            temperature_c=None if temp_k is None else round(temp_k - 273.15, 4),
+            ph=to_float(h[16]),
+            do_mg_l=to_float(h[12]),
+            agitation_rpm=to_float(h[2]),
+            aeration_l_h=to_float(h[1]),
+            extras=extras,
+            fault_ref=int(to_float(h[IDX_FAULT_REF]) or 0),
+        )
+
+    return Run(meta, lambda: (rows, to_record))
 
 
 def iter_runs(csv_path: Path, skip: set):
-    """(run_id, 메타, 행 생성기) 를 배치 순서대로 내보낸다.
+    """배치 순서로 정렬된 한 파일을 배치 경계에서 끊어 run으로 내보낸다.
 
-    원본은 배치 순서로 정렬된 한 파일이므로 배치 경계에서 끊어서 내보낸다.
-    skip에 있는 run은 읽기만 하고 건너뛴다.
+    배치 번호를 읽지 못한 행은 직전 배치에 실패 행으로 붙인다.
+    seq = 배치 안에서의 원본 행 순번 (실패 행 포함).
     """
-    f = open(csv_path, encoding="utf-8", errors="replace", newline="")
-    reader = csv.reader(f)
-    next(reader)  # 헤더 (위치 기반으로 읽으므로 사용하지 않음)
     source_file = csv_path.name
-
-    pending = None
-    buf = []
-    for line_no, row in enumerate(reader, start=2):
-        if len(row) != EXPECTED_COLS:
-            buf.append(("bad", line_no, len(row)))
-            continue
-        try:
-            batch = int(float(row[IDX_BATCH_ID]))
-        except ValueError:
-            buf.append(("bad", line_no, "batch_id"))
-            continue
-        if pending is not None and batch != pending:
-            if run_id_of(pending) not in skip:
-                yield run_id_of(pending), buf, source_file
-            buf = []
-        pending = batch
-        if run_id_of(batch) in skip:
-            continue
-        buf.append(("ok", line_no, row[:IDX_FAULT_FLAG + 1], batch))
-    if pending is not None and run_id_of(pending) not in skip:
-        yield run_id_of(pending), buf, source_file
-    f.close()
-
-
-def collect_run(buf, source_file, writer):
-    for seq, item in enumerate(buf):  # seq = 해당 배치 안의 원본 행 순번
-        if item[0] == "bad":
-            writer.fail_raw("parse:column_count_or_batch_id", {"line": item[1], "detail": item[2]})
-            continue
-        _, line_no, row, batch = item
-        try:
-            rec = to_record(row, batch, seq, source_file)
-        except (ValueError, IndexError) as e:
-            writer.fail_raw("parse:value", {"line": line_no, "error": str(e)})
-            continue
-        writer.write(rec)
+    batch, skipping, rows = None, False, []
+    with open(csv_path, encoding="utf-8", errors="replace", newline="") as f:
+        next(f)  # 헤더 (위치 기반으로 읽으므로 사용하지 않음)
+        for line_no, line in enumerate(f, start=2):
+            if not line.strip():
+                continue
+            if line.count(",") != EXPECTED_COLS - 1:
+                item = "parse:column_count"
+            else:
+                head = line.split(",", N_HEAD)[:N_HEAD]
+                try:
+                    b = int(float(head[IDX_BATCH_ID]))
+                except ValueError:
+                    item = "parse:batch_id"
+                else:
+                    item = head
+                    if b != batch:  # 배치 경계
+                        if batch is not None:
+                            if not skipping:
+                                yield _make_run(batch, rows, source_file)
+                            rows = []  # 첫 배치 전의 실패 행은 첫 배치에 붙인다
+                        batch, skipping = b, run_id_of(b) in skip
+            if not skipping:
+                rows.append((line_no, len(rows), item))
+    if batch is not None and not skipping:
+        yield _make_run(batch, rows, source_file)

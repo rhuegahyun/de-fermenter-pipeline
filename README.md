@@ -99,21 +99,21 @@ python3 -m collector.collect --reset                        # 체크포인트를
 
 | run | 저장 | 실패 | 품질 플래그 | 소요 시간 |
 | --- | --- | --- | --- | --- |
-| 152 (IndPenSim 100 + 효모 52) | **557,642** | **0** | 7,412 | **45.1초** |
+| 152 (IndPenSim 100 + 효모 52) | **557,642** | **0** | 7,412 | **27.8초** |
 
 ```
-2026-12-12 12:41:13 INFO 수집 시작 (round 1, source=all, max_runs=None)
-2026-12-12 12:41:13 INFO run=PEN-B001 saved=1130 failed=0 flagged=0 elapsed=0.21s
-2026-12-12 12:41:14 INFO run=PEN-B002 saved=1150 failed=0 flagged=0 elapsed=0.21s
+2026-12-12 13:25:51 INFO 수집 시작 (round 1, source=all, max_runs=None)
+2026-12-12 13:25:51 INFO run=PEN-B001 saved=1130 failed=0 flagged=0 elapsed=0.06s
+2026-12-12 13:25:51 INFO run=PEN-B002 saved=1150 failed=0 flagged=0 elapsed=0.06s
 ...
-2026-12-12 12:41:36 INFO run=PEN-B100 saved=1150 failed=0 flagged=0 elapsed=0.24s
-2026-12-12 12:41:36 INFO run=YST-EXP001-R01 saved=9288 failed=0 flagged=1 elapsed=0.45s
+2026-12-12 13:25:58 INFO run=PEN-B100 saved=1150 failed=0 flagged=0 elapsed=0.06s
+2026-12-12 13:25:58 INFO run=YST-EXP001-R01 saved=9288 failed=0 flagged=1 elapsed=0.27s
 ...
-2026-12-12 12:41:56 INFO run=YST-EXP012-R01 saved=8710 failed=0 flagged=3697 elapsed=0.40s
+2026-12-12 13:26:16 INFO run=YST-EXP012-R01 saved=8710 failed=0 flagged=3697 elapsed=0.40s
 ...
-2026-12-12 12:41:58 INFO run=YST-EXP016-P saved=5162 failed=0 flagged=0 elapsed=0.28s
-2026-12-12 12:41:58 INFO round 1 완료: runs=152 saved=557642 failed=0 flagged=7412 (이전에 완료되어 건너뛴 run=0)
-2026-12-12 12:41:58 INFO 전체 요약: runs=152 saved=557642 failed=0 flagged=7412 elapsed=45.1s
+2026-12-12 13:26:19 INFO run=YST-EXP016-P saved=5162 failed=0 flagged=0 elapsed=0.33s
+2026-12-12 13:26:19 INFO round 1 완료: runs=152 saved=557642 failed=0 flagged=7412
+2026-12-12 13:26:19 INFO 전체 요약: runs=152 saved=557642 failed=0 flagged=7412 elapsed=27.8s
 ```
 
 전체 로그: [`docs/run-log-2026-12-12.txt`](docs/run-log-2026-12-12.txt). 저장 건수는 원본 행 수(113,935 + 443,707)와 정확히 같다.
@@ -131,13 +131,44 @@ python3 -m collector.collect --reset                        # 체크포인트를
 2026-12-12 12:38:13 INFO run=PEN-B023 saved=1320 failed=0 flagged=0 elapsed=5.37s   # B023부터 이어서
 ```
 
-### 실패 처리 확인
+### 에러 처리
 
-원본이 깨끗해서 실패가 0건이었다. 그래서 일부러 망가뜨린 입력으로 실패 경로를 확인했다.
+에러를 세 단계로 나눠, 일부가 깨져도 나머지는 계속 받는다. 실패한 부분만 나중에 다시 받는다.
+
+| 단계 | 예 | 처리 |
+| --- | --- | --- |
+| **행** | 컬럼 수 불일치, 숫자가 아닌 값, 필수값 누락, pH·온도 범위 밖 | 사유와 함께 `_failed/`로 분리. run의 나머지 행은 계속 저장 |
+| **run** | 필수 컬럼이 없는 파일, 읽기 권한 없음, 디스크 오류 | `.tmp`를 지우고 traceback을 로그에 남긴 뒤 다음 run으로. 체크포인트에 넣지 않으므로 **다음 실행 때 그 run만 다시 시도** |
+| **소스** | 원본 파일·폴더 없음, 읽는 도중 파일 손상 | 그 소스만 멈추고 다음 소스로 |
+| **프로세스** | Ctrl+C, 체크포인트 파일 손상 | Ctrl+C: 반쯤 쓴 파일 없이 종료(코드 130). 손상된 체크포인트: `.corrupt`로 보관하고 처음부터 |
+
+종료 코드는 모두 성공 `0`, 실패한 run·소스가 있으면 `1`이다. 나중에 Airflow가 이 값으로 실패를 감지한다. `--interval` 반복 중에는 한 번 실패한 run을 같은 프로세스에서 다시 시도하지 않아 무한 반복이 없다.
+
+**검증**: 원본이 깨끗해서 실제 실패는 0건이었다. 그래서 일부러 망가뜨린 입력으로 각 경로를 확인했다.
 
 ```
+# 행 단위: 오류 4종이 사유별로 분리되고 나머지 6행은 저장
 run=YST-EXP099-P saved=6 failed=4 flagged=0
   fail_reasons={'range:ph_not_0_14': 1, 'missing:temperature_c': 1, 'parse:column_count': 1, 'parse:value': 1}
+
+# run·소스 단위: 필수 컬럼 누락 / 읽기 권한 없음 / 원본 없음이 섞여 있어도 나머지 run은 저장
+ERROR source=indpensim 원본 없음: .../nope.csv — README의 '데이터 받기' 참고
+INFO  run=YST-EXP001-R01 saved=20 failed=0 flagged=1
+ERROR run=YST-EXP001-R02 실패 — 이 run은 건너뛰고 다음 run으로 (다음 실행 때 다시 시도)   KeyError: 'pH'
+INFO  run=YST-EXP001-R03 saved=19 failed=1 flagged=0 fail_reasons={'parse:value': 1}         # 깨진 UTF-8 행 1개만 실패
+ERROR run=YST-EXP001-R04 실패 — ...   PermissionError: [Errno 13] Permission denied
+INFO  전체 요약: runs=2 saved=39 failed=1 flagged=1 failed_runs=2['YST-EXP001-R02', 'YST-EXP001-R04'] source_errors=['indpensim:missing']
+(exit=1)
+
+# 원인을 고치고 다시 실행: 실패했던 run 2개만 받음
+INFO  source=yeast 이전에 완료된 run 2개는 건너뜀
+INFO  run=YST-EXP001-R02 saved=20 failed=0 flagged=0
+INFO  run=YST-EXP001-R04 saved=20 failed=0 flagged=0
+(exit=0)
+
+# 실제 데이터 수집 중 Ctrl+C
+WARNING 중단됨 (Ctrl+C) — 완료된 run까지 저장됨. 다시 실행하면 이어서 받음. runs=8 saved=71358 failed=0 flagged=1
+(exit=130, 남은 .tmp 0개)
 ```
 
 ### (선택) Kafka 토픽으로 보내고 Consumer로 확인
@@ -234,6 +265,7 @@ flowchart LR
 | 상황 | 실제 근거 | 대응 방향 |
 | --- | --- | --- |
 | **수집기 중단** | 2차시 수집 중 실제로 두 번 중단됨 | run 단위로 원자적으로 저장하고 체크포인트를 남긴다. 다시 켜면 이어 받는다 (✅ 구현·검증) |
+| **원본 파일 손상·권한 오류** | 검증용으로 일부러 만든 입력 | 행·run·소스 단계로 나눠 실패한 부분만 건너뛰고, 다음 실행 때 그 부분만 다시 받는다. 종료 코드 1로 스케줄러에 알린다 (✅ 구현·검증) |
 | **센서·측정 시스템 데이터 끊김** | 효모 데이터에 최대 7.3시간 공백이 있고, 여러 반응조가 동시에 끊김 | 반응조별 마지막 수신 시각을 감시한다. 측정 간격의 N배 이상 안 들어오면 `no_data` 알람을 낸다. 여러 대가 동시에 끊기면 "측정 시스템 장애"로 묶어 한 번만 알린다 |
 | **센서 영점 이상** | 효모 용존산소가 음수로 찍힘 | 버리지 않고 `quality_flags`로 표시한다. 알람 규칙에서 플래그가 붙은 값을 따로 다룬다 |
 | **부하 증가** | 효모 1대가 분당 2건. 수십 대를 배속 재생하면 초당 수천 건 | key = `run_id`로 파티션을 나눈다(현재 6개). Consumer lag를 모니터링하며 파티션과 Consumer 수를 조정한다 (6차시 로드 테스트) |
